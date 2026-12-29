@@ -8,3 +8,6 @@ _upload/
 
 # Private key for stats.php (shipped in the Hostinger bundle only)
 stats-config.php
+
+# Claves privadas de la página de estadísticas (NUNCA subir a git)
+claves-estadisticas.txt
