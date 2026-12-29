@@ -7,6 +7,23 @@
 
 ---
 
+## 🟢 HOSTING MOVED TO CLOUDFLARE (2026-12-29) — READ THIS FIRST
+
+Hostinger hosting is CLOSED (plan ended 2026-12-30). inkvoiceapp.com (DNS zone on Cloudflare,
+ns coco/isaac) is served by the Cloudflare Worker **`inkvoice-web`** (account elorate.dev), code in
+`cloudflare/`:
+- `inkvoiceapp.com` + `www` → welcome site at `/`, the PWA at `/app/`.
+- `app.inkvoiceapp.com` → the PWA at the ROOT (old installs live on that origin — keep it).
+- Live app version = **v72** (v73 was never shipped). PHP is gone: `ping.php`/`stats.php` and
+  `signal.php` now 404 (stats were broken, device sync never worked — dropped on purpose).
+- **Deploy (replaces the manual Hostinger upload):**
+  `APP_BUNDLE=_upload/inkvoice-app-COMPLETE-vXX ./cloudflare/build.sh && cd cloudflare && npx wrangler deploy`
+  (`_upload/` is gitignored; the welcome site comes from `_upload/inkvoice-welcome-site`).
+  `.htaccess` rules are reproduced in `cloudflare/src/index.js` (manifest MIME/no-cache, icons immutable).
+- The domain is still REGISTERED at Hostinger (paid to 2027-07-04) — keep the Hostinger account.
+
+---
+
 ## 🔴 ACTIVE ISSUE — PWA home-screen icon on Android (READ THIS FIRST)
 
 **Latest build: v72** (usage counter ping.php/stats.php) on top of **v71** (ads: slot visible again — v69 hidden-slot regression). Prior: **v68** (`_upload/inkvoice-app-COMPLETE-v68.zip`, INCLUDES `.htaccess`) — **e-invoicing
@@ -318,8 +335,8 @@ local icon cache is poisoned** — v37 busts it with NEW icon URLs. Awaiting con
 | **This app (only thing we modify)** | `/home/sebastian/Documents/APPS/InkvoiceWeb` |
 | **Android reference — READ ONLY, never modify** | `/home/sebastian/Documents/APPS/Inkvoice` (Kotlin/Compose) |
 | **Git** | remote `origin` → `https://github.com/sebamuhr/InkvoiceWeb.git`, branch **`main`** |
-| **Hosting — app (primary)** | **Hostinger** → **https://inkvoiceapp.com/app** (repo-root files in `public_html/app/`). Manual upload. **(v62: the `app.inkvoiceapp.com` subdomain is retired — one domain now.)** |
-| **Hosting — marketing site** | **Hostinger** → **https://inkvoiceapp.com** (welcome page; `site/` contents in `public_html/`). Its "Get the app / Install" links point to `/app`. Manual upload. |
+| **Hosting — app (primary)** | **Cloudflare Worker `inkvoice-web`** (since 2026-12-29; was Hostinger) → **https://inkvoiceapp.com/app**. Deploy with `cloudflare/build.sh` + `wrangler deploy`. **(v62: the `app.inkvoiceapp.com` subdomain is retired — one domain now.)** |
+| **Hosting — marketing site** | **Cloudflare Worker `inkvoice-web`** (since 2026-12-29; was Hostinger) → **https://inkvoiceapp.com** (welcome page from `_upload/inkvoice-welcome-site`). Its "Get the app / Install" links point to `/app`. |
 | **Hosting — app (legacy)** | GitHub Pages → **https://app.elorate.net** — being retired (v62). |
 | **Run locally** | `cd InkvoiceWeb && python3 -m http.server 8000` → http://localhost:8000 (app) · `/site/` (marketing) |
 | **GitHub identity** | user `sebamuhr`, email `muhrmuhr@gmail.com` |

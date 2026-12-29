@@ -1,0 +1,18 @@
+# Inkvoice web (inkvoiceapp.com) on Cloudflare — replaces the Hostinger shared hosting.
+# Build:  ./cloudflare/build.sh   Deploy: cd cloudflare && npx wrangler deploy
+name = "inkvoice-web"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+routes = [
+  { pattern = "inkvoiceapp.com/*", zone_name = "inkvoiceapp.com" },
+  { pattern = "www.inkvoiceapp.com/*", zone_name = "inkvoiceapp.com" },
+  { pattern = "app.inkvoiceapp.com/*", zone_name = "inkvoiceapp.com" },
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
