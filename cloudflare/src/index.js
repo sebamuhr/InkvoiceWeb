@@ -8,6 +8,8 @@ export default {
     const url = new URL(request.url);
     const appHost = url.hostname.startsWith('app.');
     if (!appHost && (url.pathname === '/stats' || url.pathname.startsWith('/stats/'))) return statsRoute(request, env, ctx, url);
+    if (!appHost && (url.pathname === '/privacy' || url.pathname === '/privacy/'))
+      return Response.redirect('https://sites.google.com/view/inkvoice-privacy/home', 302);
     if (appHost) url.pathname = '/app' + url.pathname;
     if (url.pathname === '/app/ping.php') return ping(request, env);
     if (/\.(php|htaccess)$/i.test(url.pathname)) return notFound();

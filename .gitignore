@@ -11,3 +11,5 @@ stats-config.php
 
 # Claves privadas de la página de estadísticas (NUNCA subir a git)
 claves-estadisticas.txt
+clave-google-play.json
+clave-google-*.json

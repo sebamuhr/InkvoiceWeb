@@ -10,6 +10,9 @@ routes = [
   { pattern = "app.inkvoiceapp.com/*", zone_name = "inkvoiceapp.com" },
 ]
 
+[vars]
+ADMOB_PUBLISHER_ID = "pub-2049285918360551"
+
 [triggers]
 crons = ["15 */6 * * *"]   # collect ad/store numbers every 6 hours
 

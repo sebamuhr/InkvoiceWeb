@@ -42,12 +42,43 @@ export async function statsRoute(request, env, ctx, url) {
 }
 
 // ---------------------------------------------------------------- collector
+const INKVOICE_SITES = ['inkvoiceapp.com', 'app.elorate.net'];
 export async function collect(env, days = 14) {
   const out = [];
   if (env.ADSTERRA_API_TOKEN) {
     try { out.push(await collectAdsterra(env, days)); } catch (e) { out.push('adsterra: ' + e.message); await logRun(env, 'adsterra', 'error: ' + e.message); }
   }
+  if (env.ADMOB_REFRESH_TOKEN) {
+    try { out.push(await collectAdmob(env, days)); } catch (e) { out.push('admob: ' + e.message); await logRun(env, 'admob', 'error: ' + e.message); }
+  }
   return out;
+}
+
+// AdMob Network Report, per day, in USD (same currency as Adsterra). Only this account's apps (Inkvoice).
+async function collectAdmob(env, days) {
+  const t = await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
+    body: new URLSearchParams({ client_id: env.ADMOB_CLIENT_ID, client_secret: env.ADMOB_CLIENT_SECRET,
+      refresh_token: env.ADMOB_REFRESH_TOKEN, grant_type: 'refresh_token' }) }).then(r => r.json());
+  if (!t.access_token) throw new Error('token ' + (t.error || '?'));
+  const today = berlinDay(), start = addDays(today, -days);
+  const d = s => ({ year: +s.slice(0, 4), month: +s.slice(5, 7), day: +s.slice(8, 10) });
+  const r = await fetch(`https://admob.googleapis.com/v1/accounts/${env.ADMOB_PUBLISHER_ID}/networkReport:generate`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reportSpec: { dateRange: { startDate: d(start), endDate: d(today) }, dimensions: ['DATE'],
+      metrics: ['ESTIMATED_EARNINGS', 'IMPRESSIONS', 'AD_REQUESTS'], localizationSettings: { currencyCode: 'USD' } } }) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const stmts = [];
+  for (const part of await r.json()) {
+    const row = part.row; if (!row) continue;
+    const v = row.dimensionValues.DATE.value, day = `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`, m = row.metricValues;
+    for (const [k, val] of [['revenue_usd', (+(m.ESTIMATED_EARNINGS?.microsValue || 0)) / 1e6],
+        ['impressions', +(m.IMPRESSIONS?.integerValue || 0)], ['ad_requests', +(m.AD_REQUESTS?.integerValue || 0)]]) {
+      stmts.push(env.DB.prepare('INSERT OR REPLACE INTO metrics (day, source, key, value) VALUES (?,?,?,?)').bind(day, 'admob', k, val));
+    }
+  }
+  for (let i = 0; i < stmts.length; i += 90) await env.DB.batch(stmts.slice(i, i + 90));
+  await logRun(env, 'admob', 'ok');
+  return `admob: ${stmts.length / 3} days`;
 }
 
 async function logRun(env, source, status) {
@@ -65,7 +96,9 @@ async function collectAdsterra(env, days) {
   };
   const today = berlinDay();
   const start = addDays(today, -days);
-  const { items: domains = [] } = await api('domains.json');
+  // Only Inkvoice's sites. The Adsterra account also has other sites (kihper.com): never collected here.
+  const { items: all = [] } = await api('domains.json');
+  const domains = all.filter(d => INKVOICE_SITES.includes(d.title));
   const stmts = [];
   for (const d of domains) {
     const { items = [] } = await api(`stats.json?start_date=${start}&finish_date=${today}&group_by=date&domain=${d.id}`);
@@ -119,15 +152,19 @@ async function dashboard(env) {
     monthRev[m] ??= {}; monthRev[m][r.source] = (monthRev[m][r.source] || 0) + r.value;
     if (r.day >= d30) { dayRev[r.day] ??= {}; dayRev[r.day][r.source] = (dayRev[r.day][r.source] || 0) + r.value; }
   }
-  const sources = [...revSources].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
-  const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  // Inkvoice only: AdMob (Android) + Adsterra on the PWA domains (anything else is ignored).
+  const isInk = s => s === 'admob' || s === 'adsterra:inkvoiceapp.com' || s === 'adsterra:app.elorate.net';
+  revSources.add('admob'); revSources.add('adsterra:inkvoiceapp.com');
+  const allSources = [...revSources].sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  const sources = allSources.filter(isInk);
+  const sum = o => Object.entries(o || {}).reduce((a, [k, v]) => a + (isInk(k) ? v : 0), 0);
   const thisMonth = today.slice(0, 7), lastMonth = addDays(thisMonth + '-01', -1).slice(0, 7);
   const yearTotal = Object.entries(monthRev).filter(([m]) => m.startsWith(today.slice(0, 4))).reduce((a, [, o]) => a + sum(o), 0);
   const allTotal = Object.values(monthRev).reduce((a, o) => a + sum(o), 0);
   const last30 = Object.values(dayRev).reduce((a, o) => a + sum(o), 0);
   const months = Object.keys(monthRev).sort().reverse().slice(0, 12);
 
-  const color = src => ({ admob: '#2f6fdf', 'adsterra:inkvoiceapp.com': '#13a07a', 'adsterra:kihper.com': '#e0892b' }[src] || '#8a8fa3');
+  const color = src => ({ admob: '#2f6fdf', 'adsterra:inkvoiceapp.com': '#13a07a' }[src] || '#8a8fa3');
   const name = src => src === 'admob' ? 'AdMob · Android' : src === 'adsterra:inkvoiceapp.com' ? 'Adsterra · Inkvoice iPhone/web'
     : src.startsWith('adsterra:') ? 'Adsterra · ' + siteLabel(src) : src;
 
@@ -155,20 +192,20 @@ async function dashboard(env) {
 <form method="post" action="/stats/refresh"><button>Actualizar ahora</button></form></header>
 
 <section class="tiles">
-  ${tile(usd(sum(monthRev[thisMonth])), 'ganado este mes', `${monthLabel(lastMonth)}: ${usd(sum(monthRev[lastMonth]))}`)}
-  ${tile(usd(last30), 'últimos 30 días', 'todas las fuentes')}
+  ${tile(usd(sum(monthRev[thisMonth])), 'Inkvoice este mes', `${monthLabel(lastMonth)}: ${usd(sum(monthRev[lastMonth]))}`)}
+  ${tile(usd(last30), 'últimos 30 días', 'Inkvoice · Android + iPhone')}
   ${tile(usd(yearTotal), 'en ' + today.slice(0, 4), 'total histórico ' + usd(allTotal))}
   ${tile('—', 'descargas Android', 'Google Play: por conectar', true)}
   ${tile(int(dev.n), 'apps web instaladas', `${int(act.d30 || 0)} activas en 30 días`)}
 </section>
 
-<section class="card"><h2>Ganancias por día · últimos 30 días</h2>
+<section class="card"><h2>Ganancias de Inkvoice por día · últimos 30 días</h2>
   <div class="legend">${sources.map(s => `<span><i style="background:${color(s)}"></i>${esc(name(s))}</span>`).join('')}</div>
   <svg viewBox="0 0 600 142" class="chart">${bars}<line x1="0" x2="600" y1="120.5" y2="120.5" class="axis"/></svg>
   <p class="note">Máximo diario: ${usd(maxDay)}. Pasa el ratón sobre una barra para ver el detalle.</p>
 </section>
 
-<section class="card"><h2>Ganancias por mes</h2><div class="scroll"><table>
+<section class="card"><h2>Ganancias de Inkvoice por mes</h2><div class="scroll"><table>
   <thead><tr><th>Mes</th>${sources.map(s => `<th class="n">${esc(name(s))}</th>`).join('')}<th class="n">Total</th></tr></thead>
   <tbody>${months.map(m => `<tr><td>${monthLabel(m)}</td>${sources.map(s => `<td class="n">${usd((monthRev[m] || {})[s] || 0)}<small>${imp[m]?.[s] ? int(imp[m][s]) + ' impr.' : ''}</small></td>`).join('')}<td class="n b">${usd(sum(monthRev[m]))}</td></tr>`).join('') || `<tr><td colspan="9">Sin datos todavía.</td></tr>`}</tbody>
 </table></div></section>
